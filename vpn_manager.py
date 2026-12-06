@@ -22,19 +22,14 @@ def create_and_download_vpn():
     print(f"[{datetime.now()}] Target User: {user}")
     
     with sync_playwright() as p:
-        # Patchright launch with stealth settings
         browser = p.chromium.launch(headless=True, args=[
             '--no-sandbox', 
             '--disable-setuid-sandbox'
         ])
         
-        context = browser.new_context(
-            viewport={"width": 1280, "height": 800}
-            # DO NOT add custom user_agent or extra headers for best stealth
-        )
+        context = browser.new_context(viewport={"width": 1280, "height": 800})
         page = context.new_page()
 
-        # Initialize the captcha solver for Patchright
         solver = ClickSolver(framework=FrameworkType.PATCHRIGHT, page=page)
 
         for attempt in range(1, MAX_RETRIES + 1):
@@ -44,15 +39,19 @@ def create_and_download_vpn():
                 page.goto(BASE_URL, wait_until="domcontentloaded", timeout=30000)
 
                 print("Filling form...")
+                # 🔥 FIX: Readonly hata rahe hain taaki fill timeout na ho
+                page.evaluate("""() => {
+                    document.querySelector('input[name="user"]').removeAttribute('readonly');
+                    document.querySelector('input[name="pass"]').removeAttribute('readonly');
+                }""")
+                
                 page.fill('input[name="user"]', user)
                 page.fill('input[name="pass"]', pwd)
 
                 print("Checking for Captchas...")
                 
-                # The solver will automatically detect, click, and solve the captcha
                 if page.locator('.cf-turnstile').count() > 0:
                     print("Cloudflare Turnstile detected. Attempting to solve...")
-                    # The ClickSolver handles the iframe interaction
                     solver.solve_captcha(captcha_container=page.locator('.cf-turnstile'))
                     print("✅ Cloudflare Solved!")
                 elif page.locator('.h-captcha').count() > 0:
@@ -61,12 +60,10 @@ def create_and_download_vpn():
                     print("✅ hCaptcha Solved!")
                 else:
                     print("⚠️ No visible Captcha found. Checking for token...")
-                    # Wait a moment for invisible captchas to generate a token
                     time.sleep(5) 
-                    # Check if token was injected
                     if page.locator('input[name="cf-turnstile-response"]').count() == 0 and page.locator('textarea[name="h-captcha-response"]').count() == 0:
                          print("⚠️ No Captcha token found! Reloading page...")
-                         continue # Reloads for the next attempt
+                         continue 
 
                 print("Submitting form...")
                 page.click('button.cv-submit')
