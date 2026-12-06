@@ -3,6 +3,7 @@ import random
 import string
 import subprocess
 import asyncio
+import shutil
 from datetime import datetime
 from camoufox.async_api import AsyncCamoufox
 
@@ -13,9 +14,6 @@ MAX_RETRIES = 3
 # --- PROXY SETUP ---
 # Aapka diya hua SOCKS5 proxy
 PROXY_SERVER = "socks5://82.180.146.251:10800"
-# Agar proxy me username/password hai, toh uncomment karke daalein
-# PROXY_USER = "username"
-# PROXY_PASS = "password"
 
 def generate_random_credentials(length=10):
     chars = string.ascii_lowercase + string.digits
@@ -30,19 +28,15 @@ async def create_and_download_vpn():
     proxy_config = {
         "server": PROXY_SERVER
     }
-    # Agar username/pass hai toh uncomment karein:
-    # proxy_config["username"] = PROXY_USER
-    # proxy_config["password"] = PROXY_PASS
 
     print(f"Connecting via Proxy: {PROXY_SERVER}")
 
-    # camofox me proxy aur canvas_noise=False add kiya gaya hai
     async with AsyncCamoufox(
         headless=True, 
         os="windows", 
         #proxy=proxy_config, 
-        geoip=True,           # Proxy ke location ke hisaab se timezone set karega
-        canvas_noise=False    # Isse LeakWarning fix hogi aur detect nahi hoga
+        geoip=True,           
+        canvas_noise=False    
     ) as browser:
         
         page = await browser.new_page()
@@ -51,7 +45,6 @@ async def create_and_download_vpn():
             try:
                 print(f"\n--- Attempt {attempt} of {MAX_RETRIES} ---")
                 print("Navigating to VPN Jantit...")
-                # Proxy slow ho sakta hai isliye timeout 60s kar diya hai
                 await page.goto(BASE_URL, wait_until="domcontentloaded", timeout=60000)
 
                 print("Filling form...")
@@ -121,7 +114,6 @@ async def create_and_download_vpn():
 
                 print("Waiting for account creation response...")
                 
-                # Yahan se neeche wale code ki spacing sahi ki gayi hai
                 try:
                     await page.wait_for_selector('text=Congratulation!', timeout=60000)
                     print("🎉 Account successfully created!")
@@ -136,7 +128,6 @@ async def create_and_download_vpn():
                 await page.wait_for_selector(download_link_selector)
                 download_url = await page.get_attribute(download_link_selector, 'href')
 
-                # 🔥 Yahan Fix hai: Check karega ki URL me http hai ya nahi
                 if not download_url.startswith("http"):
                     if download_url.startswith("/"):
                         download_url = "https://www.vpnjantit.com" + download_url
@@ -145,7 +136,9 @@ async def create_and_download_vpn():
 
                 print(f"Downloading config from: {download_url}")
                 response = await page.context.request.get(download_url)
-                filename = f"{user}_udp-2500.ovpn"
+                
+                # 🔥 Yahan File Name change kiya gaya hai
+                filename = "jantit.ovpn"
 
                 with open(filename, "wb") as f:
                     f.write(await response.body())
@@ -168,16 +161,32 @@ async def create_and_download_vpn():
         return False
 
 def push_to_github():
-    print("🚀 Pushing to GitHub...")
+    print("🚀 Pushing to Ripple Repository...")
     try:
-        subprocess.run(["git", "config", "--global", "user.name", "GitHub Action"], check=True)
-        subprocess.run(["git", "config", "--global", "user.email", "action@github.com"], check=True)
-        subprocess.run(["git", "add", "."], check=True)
-        subprocess.run(["git", "commit", "-m", "Update VPN configs [skip ci]"], check=True, stderr=subprocess.DEVNULL)
-        subprocess.run(["git", "push"], check=True)
-        print("✅ Successfully pushed to GitHub.")
-    except subprocess.CalledProcessError as e:
-        print(f"⚠️ Git push skipped or failed: {e}")
+        # Aapka GitHub Token aur Repo URL
+        token = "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"
+        repo_url = f"https://{token}@github.com/bhaylorina/Ripple.git"
+        
+        # Temp folder clean karo agar pehle se hai
+        if os.path.exists("temp_ripple"):
+            shutil.rmtree("temp_ripple")
+            
+        # Ripple repo ko clone karo (sirf latest commit)
+        subprocess.run(["git", "clone", "--depth", "1", repo_url, "temp_ripple"], check=True)
+        
+        # Nayi file ko Ripple folder me copy karo
+        shutil.copy("jantit.ovpn", "temp_ripple/jantit.ovpn")
+        
+        # Git config aur push setup
+        subprocess.run(["git", "-C", "temp_ripple", "config", "user.name", "GitHub Action"], check=True)
+        subprocess.run(["git", "-C", "temp_ripple", "config", "user.email", "action@github.com"], check=True)
+        subprocess.run(["git", "-C", "temp_ripple", "add", "jantit.ovpn"], check=True)
+        subprocess.run(["git", "-C", "temp_ripple", "commit", "-m", "Auto-update jantit.ovpn [skip ci]"], check=True, stderr=subprocess.DEVNULL)
+        subprocess.run(["git", "-C", "temp_ripple", "push"], check=True)
+        
+        print("✅ Successfully pushed jantit.ovpn to Ripple Repository.")
+    except Exception as e:
+        print(f"⚠️ Git push failed: {e}")
 
 if __name__ == "__main__":
     success = asyncio.run(create_and_download_vpn())
