@@ -10,12 +10,7 @@ SERVER_NAME = "in10"
 BASE_URL = f"https://www.vpnjantit.com/create-free-account?type=OpenVPN&server={SERVER_NAME}"
 MAX_RETRIES = 3
 
-# --- PROXY SETUP ---
-# Aapka diya hua SOCKS5 proxy
 PROXY_SERVER = "socks5://82.180.146.251:10800"
-# Agar proxy me username/password hai, toh uncomment karke daalein
-# PROXY_USER = "username"
-# PROXY_PASS = "password"
 
 def generate_random_credentials(length=10):
     chars = string.ascii_lowercase + string.digits
@@ -26,23 +21,18 @@ async def create_and_download_vpn():
     user, pwd = generate_random_credentials()
     print(f"[{datetime.now()}] Target User: {user}")
     
-    # Proxy dictionary
     proxy_config = {
         "server": PROXY_SERVER
     }
-    # Agar username/pass hai toh uncomment karein:
-    # proxy_config["username"] = PROXY_USER
-    # proxy_config["password"] = PROXY_PASS
 
     print(f"Connecting via Proxy: {PROXY_SERVER}")
 
-    # camofox me proxy aur canvas_noise=False add kiya gaya hai
     async with AsyncCamoufox(
         headless=True, 
         os="windows", 
         proxy=proxy_config, 
-        geoip=True,           # Proxy ke location ke hisaab se timezone set karega
-        canvas_noise=False    # Isse LeakWarning fix hogi aur detect nahi hoga
+        geoip=True,           
+        canvas_noise=False    
     ) as browser:
         
         page = await browser.new_page()
@@ -51,7 +41,6 @@ async def create_and_download_vpn():
             try:
                 print(f"\n--- Attempt {attempt} of {MAX_RETRIES} ---")
                 print("Navigating to VPN Jantit...")
-                # Proxy slow ho sakta hai isliye timeout 60s kar diya hai
                 await page.goto(BASE_URL, wait_until="domcontentloaded", timeout=60000)
 
                 print("Filling form...")
@@ -66,7 +55,6 @@ async def create_and_download_vpn():
                 print("Checking for Captchas...")
                 captcha_found = False
 
-                # --- Cloudflare Turnstile Logic ---
                 if await page.locator('.cf-turnstile').count() > 0:
                     captcha_found = True
                     print("Cloudflare detected. Waiting for invisible token...")
@@ -83,7 +71,6 @@ async def create_and_download_vpn():
                         print("⚠️ Cloudflare Token failed. Reloading...")
                         continue 
 
-                # --- hCaptcha Logic ---
                 elif await page.locator('.h-captcha').count() > 0:
                     captcha_found = True
                     print("hCaptcha detected. Waiting for invisible token...")
@@ -109,7 +96,6 @@ async def create_and_download_vpn():
                         continue
 
                 if not captcha_found:
-                    print("⚠️ No Captcha UI found. Checking for auto-generated token...")
                     await asyncio.sleep(5)
                     if (await page.locator('input[name="cf-turnstile-response"]').count() == 0 
                             and await page.locator('textarea[name="h-captcha-response"]').count() == 0):
@@ -128,16 +114,21 @@ async def create_and_download_vpn():
                     await page.screenshot(path=f"error_attempt_{attempt}.png")
                     continue
 
-                # --- Download Config ---
+                # --- 🔥 FIX: Download Config (Absolute URL Extraction) ---
                 print("Finding download link...")
-                download_link_selector = 'a[href*="udp-2500"]'
-                await page.wait_for_selector(download_link_selector)
-                download_url = await page.get_attribute(download_link_selector, 'href')
+                # Hum browser se hi poora 'href' (absolute URL) nikalwa rahe hain
+                download_url = await page.evaluate("""() => {
+                    const a = document.querySelector('a[href*="udp-2500"]');
+                    return a ? a.href : null;
+                }""")
                 
-                if download_url.startswith('/'):
-                    download_url = "https://www.vpnjantit.com" + download_url
+                if not download_url:
+                    print("⚠️ Download link not found on page. Reloading...")
+                    continue
 
                 print(f"Downloading config from: {download_url}")
+                
+                # Playwright ke request context se download kar rahe hain taaki cookies automatic chali jayein
                 response = await page.context.request.get(download_url)
                 filename = f"{user}_udp-2500.ovpn"
                 
