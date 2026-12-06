@@ -1,0 +1,29 @@
+name: Auto Create VPN Account
+
+on:
+  schedule:
+    - cron: '0 0 */6 * *'  # Runs every 6 days at midnight
+  workflow_dispatch:       # Allows manual trigger
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write      # Required for pushing to repo
+      
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+
+      - name: Install Dependencies
+        run: pip install curl_cffi requests
+
+      - name: Run VPN Script
+        env:
+          ZENROWS_API_KEY: ${{ secrets.ZENROWS_API_KEY }}
+        run: python vpn_manager.py
