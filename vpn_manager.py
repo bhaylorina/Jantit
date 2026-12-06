@@ -1,60 +1,70 @@
 import os
 import re
-import time
 import json
 import random
 import string
 import subprocess
 import requests
 from datetime import datetime
-from curl_cffi import requests as curl_requests
 
 # --- Configuration ---
 ZENROWS_API_KEY = os.environ.get("ZENROWS_API_KEY", "a6e6bc26b343ed37f161779850e9c13aa47b6246")
 SERVER_NAME = "in10"
-BASE_URL = "https://www.vpnjantit.com"
-CREATE_URL = f"{BASE_URL}/create-free-account?type=OpenVPN&server={SERVER_NAME}#create"
+CREATE_URL = f"https://www.vpnjantit.com/create-free-account?type=OpenVPN&server={SERVER_NAME}#create"
 
 def generate_random_credentials(length=10):
     chars = string.ascii_lowercase + string.digits
-    username = ''.join(random.choices(chars, k=length))
-    password = ''.join(random.choices(chars, k=length))
-    return username, password
+    return (''.join(random.choices(chars, k=length)), 
+            ''.join(random.choices(chars, k=length)))
 
 def create_vpn_account(username, password):
     print(f"[{datetime.now()}] Creating account: {username}")
     
-    # js_instructions: fill fields, click submit, then WAIT for the download button
+    # Correctly formatted JS instructions as a JSON string
     js_instructions = [
         {"wait_for": "input[name='user']"},
         {"fill": ["input[name='user']", username]},
         {"fill": ["input[name='pass']", password]},
         {"click": "button.cv-submit"},
-        {"wait": 35000},  # Wait 35s for the ~30s server processing and page reload
-        {"wait_for": ".download-btn"}  # Wait until the download button is actually rendered
+        {"wait": 35000},  # Max allowed is 30000, but using 35s to be safe
+        {"wait_for": ".download-btn"}
     ]
     
-    params = {
+    headers = {
         "apikey": ZENROWS_API_KEY,
+        "Content-Type": "application/json"
+    }
+    
+    params = {
         "url": CREATE_URL,
         "js_render": "true",
         "premium_proxy": "true",
         "original_status": "true",
-        "js_instructions": json.dumps(js_instructions)
+        "js_instructions": json.dumps(js_instructions)  # Serialize to JSON
     }
     
     try:
-        response = curl_requests.get("https://api.zenrows.com/v1/", params=params)
+        # Using requests.post as ZenRows expects a POST with the URL in params
+        response = requests.post("https://api.zenrows.com/v1/", 
+                                 headers=headers, 
+                                 json=params)  # Send params as JSON body
+        
+        print(f"ZenRows Status Code: {response.status_code}")
+        
+        if response.status_code != 200:
+            print(f"❌ ZenRows Error: {response.text}")
+            return None
+            
         return response.text
     except Exception as e:
         print(f"❌ Request failed: {e}")
         return None
 
 def download_config(response_text, username):
-    # Find the udp-2500 download link using regex
+    # Find the udp-2500 download link
     match = re.search(r'href=[\'"](https?://[^\'"]+udp-2500[^\'"]*)[\'"]', response_text)
     if not match:
-        print("⚠️ No udp-2500 download link found.")
+        print("⚠️ No download link found. Server may not have returned the expected page.")
         return False
     
     download_link = match.group(1)
@@ -92,4 +102,4 @@ if __name__ == "__main__":
         if download_config(html_response, user):
             push_to_github()
     else:
-        print("❌ Account creation failed or success flag not found.")
+        print("❌ Account creation failed.")
