@@ -112,6 +112,14 @@ jobs:
           GH_TOKEN: ${{ secrets.GH_TOKEN }}
         run: python vpn_manager.py
 
+      # 3. Script khatam hote hi VPN band kar do taaki Post-Cache aur Screenshot upload aatke nahi
+      - name: Disconnect VPN
+        if: always()
+        run: |
+          sudo killall openvpn || true
+          sleep 2
+          echo "✅ VPN Disconnected"
+
       - name: Upload Debug Screenshot on Failure
         if: failure()
         uses: actions/upload-artifact@v4
