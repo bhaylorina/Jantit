@@ -9,7 +9,7 @@ from datetime import datetime
 from curl_cffi import requests as curl_requests
 
 # --- Configuration ---
-ZENROWS_API_KEY = os.environ.get("ZENROWS_API_KEY", "YOUR_ZENROWS_API_KEY")
+ZENROWS_API_KEY = os.environ.get("ZENROWS_API_KEY", "a6e6bc26b343ed37f161779850e9c13aa47b6246")
 SERVER_NAME = "in10"  # Server name from the URL (e.g., 'in10')
 BASE_URL = "https://www.vpnjantit.com"
 CREATE_URL = f"{BASE_URL}/create-free-account?type=OpenVPN&server={SERVER_NAME}#create"
