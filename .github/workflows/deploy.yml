@@ -2,14 +2,14 @@ name: Auto Create VPN Account
 
 on:
   schedule:
-    - cron: '0 0 */6 * *'  # Runs every 6 days
-  workflow_dispatch:       # Manual trigger
+    - cron: '0 0 */6 * *'
+  workflow_dispatch:
 
 jobs:
   build:
     runs-on: ubuntu-latest
     permissions:
-      contents: write      # Required to push files back to repo
+      contents: write
       
     steps:
       - name: Checkout Repository
@@ -30,23 +30,41 @@ jobs:
           python -m camoufox fetch
 
       - name: Connect to VPN Jantit via OpenVPN
+        env:
+          GH_TOKEN: ${{ secrets.GH_TOKEN }}
         run: |
-          # 1. Install OpenVPN
           sudo apt-get update -qq
           sudo apt-get install -y openvpn
 
-          # 2. GitHub API ka use karke private repo se file download karein
-          curl -sL -H "Authorization: token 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" \
-               -H "Accept: application/vnd.github.v3.raw" \
-               https://api.github.com/repos/bhaylorina/Ripple/contents/jantit.ovpn?ref=main -o base_jantit.ovpn
+          # 1. Debug: Token set hai ya nahi?
+          if [ -z "$GH_TOKEN" ]; then
+            echo "❌ Error: GH_TOKEN secret is empty. Please check your repository secrets."
+            exit 1
+          fi
+          echo "✅ Token is set. Length: ${#GH_TOKEN}"
 
-          # Safety check (agar file download na ho paye toh script yahin ruk jaye)
-          if ! grep -q "client" base_jantit.ovpn; then
-            echo "❌ Error: Could not download jantit.ovpn from Ripple repo. Check token or file name."
+          # 2. Download with verbose error checking
+          HTTP_CODE=$(curl -sL -w "%{http_code}" -H "Authorization: token ${GH_TOKEN}" \
+               -H "Accept: application/vnd.github.v3.raw" \
+               "https://api.github.com/repos/bhaylorina/Ripple/contents/jantit.ovpn?ref=main" -o base_jantit.ovpn)
+
+          echo "HTTP Status Code: $HTTP_CODE"
+
+          # 3. Agar status 200 nahi hai, toh error message print karo aur ruk jao
+          if [ "$HTTP_CODE" -ne 200 ]; then
+            echo "❌ Error: Failed to download file. GitHub API response:"
+            cat base_jantit.ovpn
             exit 1
           fi
 
-          # 3. Prepare config
+          # 4. Safety check
+          if ! grep -q "client" base_jantit.ovpn; then
+            echo "❌ Error: Downloaded file does not look like a valid OpenVPN config."
+            exit 1
+          fi
+          echo "✅ Successfully downloaded base_jantit.ovpn"
+
+          # Baaki process waisa hi rahega...
           tr -d '\r' < base_jantit.ovpn | grep -vE '^(ignore-unknown-option block-outside-dns|block-outside-dns|setenv opt block-outside-dns)$' > runtime.ovpn
 
           cat << 'EOF' >> runtime.ovpn
@@ -62,10 +80,8 @@ jobs:
             echo "explicit-exit-notify 2" >> runtime.ovpn
           fi
 
-          # 4. Start OpenVPN in background
           sudo openvpn --config runtime.ovpn --daemon --log openvpn.log
           
-          # 5. Wait for VPN connection
           echo "Waiting for VPN to connect..."
           for i in {1..15}; do
             if ip link show tun0 >/dev/null 2>&1; then
@@ -80,6 +96,8 @@ jobs:
           curl -s --interface tun0 https://1.1.1.1/cdn-cgi/trace | grep ip=
 
       - name: Run VPN Script
+        env:
+          GH_TOKEN: ${{ secrets.GH_TOKEN }}
         run: python vpn_manager.py
 
       - name: Upload Debug Screenshot on Failure
