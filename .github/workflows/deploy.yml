@@ -27,7 +27,6 @@ jobs:
 
       - name: Fetch Camoufox Browser
         run: |
-          # This downloads the custom stealth Firefox binary
           python -m camoufox fetch
 
       - name: Run VPN Script
