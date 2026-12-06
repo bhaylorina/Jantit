@@ -5,7 +5,6 @@ import subprocess
 import asyncio
 from datetime import datetime
 from patchright.async_api import async_playwright
-from playwright_captcha import ClickSolver, FrameworkType, CaptchaType
 
 SERVER_NAME = "in10"
 BASE_URL = f"https://www.vpnjantit.com/create-free-account?type=OpenVPN&server={SERVER_NAME}"
@@ -30,106 +29,112 @@ async def create_and_download_vpn():
         context = await browser.new_context(viewport={"width": 1280, "height": 800})
         page = await context.new_page()
 
-        # ✅ सॉल्वर को async with के साथ बनाएँ, पेज पर जाने से पहले
-        async with ClickSolver(
-            framework=FrameworkType.PATCHRIGHT, 
-            page=page,
-            max_attempts=2,      # लाइब्रेरी के अंदर भी रिट्राई
-            attempt_delay=2
-        ) as solver:
+        for attempt in range(1, MAX_RETRIES + 1):
+            try:
+                print(f"\n--- Attempt {attempt} of {MAX_RETRIES} ---")
+                await page.goto(BASE_URL, wait_until="domcontentloaded", timeout=30000)
 
-            for attempt in range(1, MAX_RETRIES + 1):
-                try:
-                    print(f"\n--- Attempt {attempt} of {MAX_RETRIES} ---")
-                    await page.goto(BASE_URL, wait_until="domcontentloaded", timeout=30000)
+                print("Filling form...")
+                # Readonly attribute हटाएं
+                await page.evaluate("""() => {
+                    document.querySelector('input[name="user"]').removeAttribute('readonly');
+                    document.querySelector('input[name="pass"]').removeAttribute('readonly');
+                }""")
+                await page.fill('input[name="user"]', user)
+                await page.fill('input[name="pass"]', pwd)
 
-                    print("Filling form...")
-                    await page.evaluate("""() => {
-                        document.querySelector('input[name="user"]').removeAttribute('readonly');
-                        document.querySelector('input[name="pass"]').removeAttribute('readonly');
-                    }""")
-                    await page.fill('input[name="user"]', user)
-                    await page.fill('input[name="pass"]', pwd)
+                print("Checking for Captchas...")
+                captcha_found = False
 
-                    print("Checking for Captchas...")
-
-                    # === Cloudflare Turnstile ===
-                    if await page.locator('.cf-turnstile').count() > 0:
-                        print("Cloudflare Turnstile detected. Attempting to solve...")
-                        await solver.solve_captcha(
-                            captcha_container=page.locator('.cf-turnstile'),
-                            captcha_type=CaptchaType.CLOUDFLARE_TURNSTILE
-                        )
-                        print("✅ Cloudflare Solved!")
-
-                    # === hCaptcha (मैनुअल क्लिक) ===
-                    elif await page.locator('.h-captcha').count() > 0:
-                        print("hCaptcha detected. Attempting manual click...")
-                        try:
-                            # iframe को title से पकड़ें (ज़्यादा विश्वसनीय)
-                            hc_iframe = page.frame_locator('iframe[title*="hCaptcha"]').first
-                            checkbox = hc_iframe.locator("input[type='checkbox']")
-                            if await checkbox.is_visible():
-                                await checkbox.click()
-                                print("hCaptcha checkbox clicked.")
-                            else:
-                                print("hCaptcha checkbox not visible (invisible mode).")
-                        except Exception as e:
-                            print(f"hCaptcha click failed (may be invisible): {e}")
-
-                        # टोकन भरने का इंतज़ार करें
+                # --- Cloudflare Turnstile ---
+                if await page.locator('.cf-turnstile').count() > 0:
+                    captcha_found = True
+                    print("Cloudflare detected. Waiting for invisible token...")
+                    try:
+                        # टोकन जनरेट होने का इंतज़ार करें (value > 10)
                         await page.wait_for_function(
                             """() => {
-                                const input = document.querySelector('textarea[name="h-captcha-response"]');
-                                return input && input.value.length > 10;
+                                const el = document.querySelector('input[name="cf-turnstile-response"]');
+                                return el && el.value && el.value.length > 10;
                             }""",
-                            timeout=30000
+                            timeout=25000 # 25 सेकंड का टाइमआउट
                         )
-                        print("✅ hCaptcha Solved!")
+                        print("✅ Cloudflare Token Generated!")
+                    except Exception:
+                        print("⚠️ Cloudflare Token failed. Reloading page...")
+                        continue # अगली बार फिर से ट्राई करेगा
 
-                    else:
-                        print("⚠️ No Captcha element found. Checking for token...")
-                        await asyncio.sleep(5)
-                        if (await page.locator('input[name="cf-turnstile-response"]').count() == 0 
-                                and await page.locator('textarea[name="h-captcha-response"]').count() == 0):
-                             print("⚠️ No token found! Reloading page...")
-                             continue
-
-                    print("Submitting form...")
-                    await page.evaluate("document.querySelector('form.cv-form').requestSubmit()")
-
-                    print("Waiting for account creation response...")
+                # --- hCaptcha ---
+                elif await page.locator('.h-captcha').count() > 0:
+                    captcha_found = True
+                    print("hCaptcha detected. Waiting for invisible token...")
+                    # अगर चेकबॉक्स दिख रहा है तो क्लिक करें (वरना इग्नोर करें)
                     try:
-                        await page.wait_for_selector('text=Congratulation!', timeout=45000)
-                        print("🎉 Account successfully created!")
-                    except Exception as e:
-                        print(f"❌ Account creation failed or timed out: {e}")
-                        await page.screenshot(path=f"error_attempt_{attempt}.png")
+                        hc_iframe = page.frame_locator('iframe[title*="hCaptcha"]').first
+                        checkbox = hc_iframe.locator("input[type='checkbox']")
+                        if await checkbox.is_visible():
+                            await checkbox.click()
+                    except:
+                        pass
+                    
+                    try:
+                        await page.wait_for_function(
+                            """() => {
+                                const el = document.querySelector('textarea[name="h-captcha-response"]');
+                                return el && el.value && el.value.length > 10;
+                            }""",
+                            timeout=25000
+                        )
+                        print("✅ hCaptcha Token Generated!")
+                    except Exception:
+                        print("⚠️ hCaptcha Token failed. Reloading page...")
                         continue
 
-                    # === कॉन्फ़िग डाउनलोड ===
-                    download_link_selector = 'a[href*="udp-2500"]'
-                    await page.wait_for_selector(download_link_selector)
-                    download_url = await page.get_attribute(download_link_selector, 'href')
-                    if download_url.startswith('/'):
-                        download_url = "https://www.vpnjantit.com" + download_url
+                if not captcha_found:
+                    print("⚠️ No Captcha UI found. Checking for auto-generated token...")
+                    await asyncio.sleep(5)
+                    if (await page.locator('input[name="cf-turnstile-response"]').count() == 0 
+                            and await page.locator('textarea[name="h-captcha-response"]').count() == 0):
+                         print("⚠️ No token found. Reloading...")
+                         continue
 
-                    print(f"Downloading config from: {download_url}")
-                    response = await context.request.get(download_url)
-                    filename = f"{user}_udp-2500.ovpn"
-                    with open(filename, "wb") as f:
-                        f.write(await response.body())
+                # --- Submit Form ---
+                print("Submitting form...")
+                # सीधे फॉर्म सबमिट करें
+                await page.evaluate("document.querySelector('form.cv-form').requestSubmit()")
 
-                    print(f"✅ Saved: {filename}")
-                    with open("account_details.txt", "w") as f:
-                        f.write(f"Username: {user}-vpnjantit.com\nPassword: {pwd}\nDownloaded: {filename}\nCreated: {datetime.now()}\n")
-
-                    await browser.close()
-                    return True
-
+                print("Waiting for account creation response...")
+                try:
+                    await page.wait_for_selector('text=Congratulation!', timeout=45000)
+                    print("🎉 Account successfully created!")
                 except Exception as e:
-                    print(f"❌ Error on attempt {attempt}: {e}")
-                    await asyncio.sleep(3)
+                    print(f"❌ Account creation failed or timed out: {e}")
+                    await page.screenshot(path=f"error_attempt_{attempt}.png")
+                    continue
+
+                # --- Download ---
+                download_link_selector = 'a[href*="udp-2500"]'
+                await page.wait_for_selector(download_link_selector)
+                download_url = await page.get_attribute(download_link_selector, 'href')
+                if download_url.startswith('/'):
+                    download_url = "https://www.vpnjantit.com" + download_url
+
+                print(f"Downloading config from: {download_url}")
+                response = await context.request.get(download_url)
+                filename = f"{user}_udp-2500.ovpn"
+                with open(filename, "wb") as f:
+                    f.write(await response.body())
+
+                print(f"✅ Saved: {filename}")
+                with open("account_details.txt", "w") as f:
+                    f.write(f"Username: {user}-vpnjantit.com\nPassword: {pwd}\nDownloaded: {filename}\nCreated: {datetime.now()}\n")
+
+                await browser.close()
+                return True
+
+            except Exception as e:
+                print(f"❌ Error on attempt {attempt}: {e}")
+                await asyncio.sleep(3)
 
         print("All attempts failed. Saving debug screenshot.")
         await page.screenshot(path="error_screenshot.png")
