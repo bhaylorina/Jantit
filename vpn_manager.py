@@ -4,11 +4,11 @@ import string
 import subprocess
 import asyncio
 from datetime import datetime
-from patchright.async_api import async_playwright
+from camoufox.async_api import AsyncCamoufox
 
 SERVER_NAME = "in10"
 BASE_URL = f"https://www.vpnjantit.com/create-free-account?type=OpenVPN&server={SERVER_NAME}"
-MAX_RETRIES = 4
+MAX_RETRIES = 3
 
 def generate_random_credentials(length=10):
     chars = string.ascii_lowercase + string.digits
@@ -19,57 +19,54 @@ async def create_and_download_vpn():
     user, pwd = generate_random_credentials()
     print(f"[{datetime.now()}] Target User: {user}")
     
-    async with async_playwright() as p:
-        browser = await p.chromium.launch(headless=True, args=[
-            '--no-sandbox', 
-            '--disable-setuid-sandbox',
-            '--disable-blink-features=AutomationControlled'
-        ])
-        
-        context = await browser.new_context(viewport={"width": 1280, "height": 800})
-        page = await context.new_page()
+    # Launch Camoufox (Stealth Firefox)
+    # os="windows" makes the browser fingerprint look like a real Windows PC
+    async with AsyncCamoufox(headless=True, os="windows") as browser:
+        page = await browser.new_page()
 
         for attempt in range(1, MAX_RETRIES + 1):
             try:
                 print(f"\n--- Attempt {attempt} of {MAX_RETRIES} ---")
-                await page.goto(BASE_URL, wait_until="domcontentloaded", timeout=30000)
+                print("Navigating to VPN Jantit...")
+                await page.goto(BASE_URL, wait_until="domcontentloaded", timeout=60000)
 
                 print("Filling form...")
-                # Readonly attribute हटाएं
+                # Remove readonly attribute added by the website
                 await page.evaluate("""() => {
                     document.querySelector('input[name="user"]').removeAttribute('readonly');
                     document.querySelector('input[name="pass"]').removeAttribute('readonly');
                 }""")
+                
                 await page.fill('input[name="user"]', user)
                 await page.fill('input[name="pass"]', pwd)
 
                 print("Checking for Captchas...")
                 captcha_found = False
 
-                # --- Cloudflare Turnstile ---
+                # --- Cloudflare Turnstile Logic ---
                 if await page.locator('.cf-turnstile').count() > 0:
                     captcha_found = True
                     print("Cloudflare detected. Waiting for invisible token...")
                     try:
-                        # टोकन जनरेट होने का इंतज़ार करें (value > 10)
+                        # Wait for the hidden token to be filled by the browser
                         await page.wait_for_function(
                             """() => {
                                 const el = document.querySelector('input[name="cf-turnstile-response"]');
                                 return el && el.value && el.value.length > 10;
                             }""",
-                            timeout=25000 # 25 सेकंड का टाइमआउट
+                            timeout=30000 
                         )
                         print("✅ Cloudflare Token Generated!")
                     except Exception:
-                        print("⚠️ Cloudflare Token failed. Reloading page...")
-                        continue # अगली बार फिर से ट्राई करेगा
+                        print("⚠️ Cloudflare Token failed. Reloading...")
+                        continue 
 
-                # --- hCaptcha ---
+                # --- hCaptcha Logic ---
                 elif await page.locator('.h-captcha').count() > 0:
                     captcha_found = True
                     print("hCaptcha detected. Waiting for invisible token...")
-                    # अगर चेकबॉक्स दिख रहा है तो क्लिक करें (वरना इग्नोर करें)
                     try:
+                        # Try clicking the checkbox if it's visible
                         hc_iframe = page.frame_locator('iframe[title*="hCaptcha"]').first
                         checkbox = hc_iframe.locator("input[type='checkbox']")
                         if await checkbox.is_visible():
@@ -83,11 +80,11 @@ async def create_and_download_vpn():
                                 const el = document.querySelector('textarea[name="h-captcha-response"]');
                                 return el && el.value && el.value.length > 10;
                             }""",
-                            timeout=25000
+                            timeout=30000
                         )
                         print("✅ hCaptcha Token Generated!")
                     except Exception:
-                        print("⚠️ hCaptcha Token failed. Reloading page...")
+                        print("⚠️ hCaptcha Token failed. Reloading...")
                         continue
 
                 if not captcha_found:
@@ -100,32 +97,39 @@ async def create_and_download_vpn():
 
                 # --- Submit Form ---
                 print("Submitting form...")
-                # सीधे फॉर्म सबमिट करें
+                # Use requestSubmit() to trigger the form's native submission logic
                 await page.evaluate("document.querySelector('form.cv-form').requestSubmit()")
 
-                print("Waiting for account creation response...")
+                print("Waiting for account creation response (this takes ~30 seconds)...")
                 try:
-                    await page.wait_for_selector('text=Congratulation!', timeout=45000)
+                    # Wait for the success message text
+                    await page.wait_for_selector('text=Congratulation!', timeout=60000)
                     print("🎉 Account successfully created!")
                 except Exception as e:
-                    print(f"❌ Account creation failed or timed out: {e}")
+                    print(f"❌ Account creation timed out: {e}")
                     await page.screenshot(path=f"error_attempt_{attempt}.png")
                     continue
 
-                # --- Download ---
+                # --- Download Config ---
+                print("Finding download link...")
                 download_link_selector = 'a[href*="udp-2500"]'
                 await page.wait_for_selector(download_link_selector)
                 download_url = await page.get_attribute(download_link_selector, 'href')
+                
                 if download_url.startswith('/'):
                     download_url = "https://www.vpnjantit.com" + download_url
 
                 print(f"Downloading config from: {download_url}")
-                response = await context.request.get(download_url)
+                # Use context.request to keep cookies
+                response = await page.context.request.get(download_url)
                 filename = f"{user}_udp-2500.ovpn"
+                
                 with open(filename, "wb") as f:
                     f.write(await response.body())
 
                 print(f"✅ Saved: {filename}")
+                
+                # Save account details
                 with open("account_details.txt", "w") as f:
                     f.write(f"Username: {user}-vpnjantit.com\nPassword: {pwd}\nDownloaded: {filename}\nCreated: {datetime.now()}\n")
 
@@ -133,8 +137,8 @@ async def create_and_download_vpn():
                 return True
 
             except Exception as e:
-                print(f"❌ Error on attempt {attempt}: {e}")
-                await asyncio.sleep(3)
+                print(f"❌ Unexpected Error on attempt {attempt}: {e}")
+                await asyncio.sleep(5)
 
         print("All attempts failed. Saving debug screenshot.")
         await page.screenshot(path="error_screenshot.png")
@@ -151,7 +155,7 @@ def push_to_github():
         subprocess.run(["git", "push"], check=True)
         print("✅ Successfully pushed to GitHub.")
     except subprocess.CalledProcessError as e:
-        print(f"⚠️ Git push skipped or failed (possibly no changes): {e}")
+        print(f"⚠️ Git push skipped or failed: {e}")
 
 if __name__ == "__main__":
     success = asyncio.run(create_and_download_vpn())
