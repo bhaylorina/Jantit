@@ -20,34 +20,36 @@ def generate_random_credentials(length=10):
 def create_vpn_account(username, password):
     print(f"[{datetime.now()}] Creating account: {username}")
     
-    # Correctly formatted JS instructions as a JSON string
+    # JavaScript instructions: fill, click, and wait for redirect/button
     js_instructions = [
         {"wait_for": "input[name='user']"},
         {"fill": ["input[name='user']", username]},
         {"fill": ["input[name='pass']", password]},
         {"click": "button.cv-submit"},
-        {"wait": 35000},  # Max allowed is 30000, but using 35s to be safe
-        {"wait_for": ".download-btn"}
+        {"wait": 35000},  # Wait for the server page reload
+        {"wait_for": ".download-btn"} # Wait for the download button to render
     ]
     
-    headers = {
+    # Send credentials and options in the URL Query Parameters
+    query_params = {
         "apikey": ZENROWS_API_KEY,
-        "Content-Type": "application/json"
-    }
-    
-    params = {
         "url": CREATE_URL,
         "js_render": "true",
         "premium_proxy": "true",
-        "original_status": "true",
-        "js_instructions": json.dumps(js_instructions)  # Serialize to JSON
+        "original_status": "true"
+    }
+    
+    # Send JS instructions inside the JSON request body
+    payload = {
+        "js_instructions": json.dumps(js_instructions)
     }
     
     try:
-        # Using requests.post as ZenRows expects a POST with the URL in params
-        response = requests.post("https://api.zenrows.com/v1/", 
-                                 headers=headers, 
-                                 json=params)  # Send params as JSON body
+        response = requests.post(
+            "https://api.zenrows.com/v1/", 
+            params=query_params, 
+            json=payload
+        )
         
         print(f"ZenRows Status Code: {response.status_code}")
         
@@ -61,7 +63,6 @@ def create_vpn_account(username, password):
         return None
 
 def download_config(response_text, username):
-    # Find the udp-2500 download link
     match = re.search(r'href=[\'"](https?://[^\'"]+udp-2500[^\'"]*)[\'"]', response_text)
     if not match:
         print("⚠️ No download link found. Server may not have returned the expected page.")
