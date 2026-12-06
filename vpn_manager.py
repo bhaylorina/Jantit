@@ -11,8 +11,6 @@ SERVER_NAME = "in10"
 BASE_URL = f"https://www.vpnjantit.com/create-free-account?type=OpenVPN&server={SERVER_NAME}"
 MAX_RETRIES = 3
 
-# --- PROXY SETUP ---
-# Aapka diya hua SOCKS5 proxy
 PROXY_SERVER = "socks5://82.180.146.251:10800"
 
 def generate_random_credentials(length=10):
@@ -24,7 +22,6 @@ async def create_and_download_vpn():
     user, pwd = generate_random_credentials()
     print(f"[{datetime.now()}] Target User: {user}")
     
-    # Proxy dictionary
     proxy_config = {
         "server": PROXY_SERVER
     }
@@ -137,7 +134,6 @@ async def create_and_download_vpn():
                 print(f"Downloading config from: {download_url}")
                 response = await page.context.request.get(download_url)
                 
-                # 🔥 Yahan File Name change kiya gaya hai
                 filename = "jantit.ovpn"
 
                 with open(filename, "wb") as f:
@@ -163,21 +159,20 @@ async def create_and_download_vpn():
 def push_to_github():
     print("🚀 Pushing to Ripple Repository...")
     try:
-        # Aapka GitHub Token aur Repo URL
-        token = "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"
+        # 🔥 Secret se token utha rahe hain
+        token = os.environ.get("GH_TOKEN")
+        if not token:
+            print("⚠️ GH_TOKEN secret nahi mila! GitHub settings check karein.")
+            return
+            
         repo_url = f"https://{token}@github.com/bhaylorina/Ripple.git"
         
-        # Temp folder clean karo agar pehle se hai
         if os.path.exists("temp_ripple"):
             shutil.rmtree("temp_ripple")
             
-        # Ripple repo ko clone karo (sirf latest commit)
         subprocess.run(["git", "clone", "--depth", "1", repo_url, "temp_ripple"], check=True)
-        
-        # Nayi file ko Ripple folder me copy karo
         shutil.copy("jantit.ovpn", "temp_ripple/jantit.ovpn")
         
-        # Git config aur push setup
         subprocess.run(["git", "-C", "temp_ripple", "config", "user.name", "GitHub Action"], check=True)
         subprocess.run(["git", "-C", "temp_ripple", "config", "user.email", "action@github.com"], check=True)
         subprocess.run(["git", "-C", "temp_ripple", "add", "jantit.ovpn"], check=True)
