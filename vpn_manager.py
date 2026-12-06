@@ -10,6 +10,13 @@ SERVER_NAME = "in10"
 BASE_URL = f"https://www.vpnjantit.com/create-free-account?type=OpenVPN&server={SERVER_NAME}"
 MAX_RETRIES = 3
 
+# --- PROXY SETUP ---
+# Aapka diya hua SOCKS5 proxy
+PROXY_SERVER = "socks5://82.180.146.251:10800"
+# Agar proxy me username/password hai, toh uncomment karke daalein
+# PROXY_USER = "username"
+# PROXY_PASS = "password"
+
 def generate_random_credentials(length=10):
     chars = string.ascii_lowercase + string.digits
     return (''.join(random.choices(chars, k=length)), 
@@ -19,19 +26,35 @@ async def create_and_download_vpn():
     user, pwd = generate_random_credentials()
     print(f"[{datetime.now()}] Target User: {user}")
     
-    # Launch Camoufox (Stealth Firefox)
-    # os="windows" makes the browser fingerprint look like a real Windows PC
-    async with AsyncCamoufox(headless=True, os="windows") as browser:
+    # Proxy dictionary
+    proxy_config = {
+        "server": PROXY_SERVER
+    }
+    # Agar username/pass hai toh uncomment karein:
+    # proxy_config["username"] = PROXY_USER
+    # proxy_config["password"] = PROXY_PASS
+
+    print(f"Connecting via Proxy: {PROXY_SERVER}")
+
+    # camofox me proxy aur canvas_noise=False add kiya gaya hai
+    async with AsyncCamoufox(
+        headless=True, 
+        os="windows", 
+        proxy=proxy_config, 
+        geoip=True,           # Proxy ke location ke hisaab se timezone set karega
+        canvas_noise=False    # Isse LeakWarning fix hogi aur detect nahi hoga
+    ) as browser:
+        
         page = await browser.new_page()
 
         for attempt in range(1, MAX_RETRIES + 1):
             try:
                 print(f"\n--- Attempt {attempt} of {MAX_RETRIES} ---")
                 print("Navigating to VPN Jantit...")
+                # Proxy slow ho sakta hai isliye timeout 60s kar diya hai
                 await page.goto(BASE_URL, wait_until="domcontentloaded", timeout=60000)
 
                 print("Filling form...")
-                # Remove readonly attribute added by the website
                 await page.evaluate("""() => {
                     document.querySelector('input[name="user"]').removeAttribute('readonly');
                     document.querySelector('input[name="pass"]').removeAttribute('readonly');
@@ -48,13 +71,12 @@ async def create_and_download_vpn():
                     captcha_found = True
                     print("Cloudflare detected. Waiting for invisible token...")
                     try:
-                        # Wait for the hidden token to be filled by the browser
                         await page.wait_for_function(
                             """() => {
                                 const el = document.querySelector('input[name="cf-turnstile-response"]');
                                 return el && el.value && el.value.length > 10;
                             }""",
-                            timeout=30000 
+                            timeout=35000 
                         )
                         print("✅ Cloudflare Token Generated!")
                     except Exception:
@@ -66,7 +88,6 @@ async def create_and_download_vpn():
                     captcha_found = True
                     print("hCaptcha detected. Waiting for invisible token...")
                     try:
-                        # Try clicking the checkbox if it's visible
                         hc_iframe = page.frame_locator('iframe[title*="hCaptcha"]').first
                         checkbox = hc_iframe.locator("input[type='checkbox']")
                         if await checkbox.is_visible():
@@ -80,7 +101,7 @@ async def create_and_download_vpn():
                                 const el = document.querySelector('textarea[name="h-captcha-response"]');
                                 return el && el.value && el.value.length > 10;
                             }""",
-                            timeout=30000
+                            timeout=35000
                         )
                         print("✅ hCaptcha Token Generated!")
                     except Exception:
@@ -95,14 +116,11 @@ async def create_and_download_vpn():
                          print("⚠️ No token found. Reloading...")
                          continue
 
-                # --- Submit Form ---
                 print("Submitting form...")
-                # Use requestSubmit() to trigger the form's native submission logic
                 await page.evaluate("document.querySelector('form.cv-form').requestSubmit()")
 
-                print("Waiting for account creation response (this takes ~30 seconds)...")
+                print("Waiting for account creation response...")
                 try:
-                    # Wait for the success message text
                     await page.wait_for_selector('text=Congratulation!', timeout=60000)
                     print("🎉 Account successfully created!")
                 except Exception as e:
@@ -120,7 +138,6 @@ async def create_and_download_vpn():
                     download_url = "https://www.vpnjantit.com" + download_url
 
                 print(f"Downloading config from: {download_url}")
-                # Use context.request to keep cookies
                 response = await page.context.request.get(download_url)
                 filename = f"{user}_udp-2500.ovpn"
                 
@@ -129,7 +146,6 @@ async def create_and_download_vpn():
 
                 print(f"✅ Saved: {filename}")
                 
-                # Save account details
                 with open("account_details.txt", "w") as f:
                     f.write(f"Username: {user}-vpnjantit.com\nPassword: {pwd}\nDownloaded: {filename}\nCreated: {datetime.now()}\n")
 
