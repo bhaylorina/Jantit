@@ -9,7 +9,7 @@ from camoufox.async_api import AsyncCamoufox
 
 SERVER_NAME = "in10"
 BASE_URL = f"https://www.vpnjantit.com/create-free-account?type=OpenVPN&server={SERVER_NAME}"
-MAX_RETRIES = 3
+MAX_RETRIES = 5
 
 PROXY_SERVER = "socks5://82.180.146.251:10800"
 
@@ -100,7 +100,7 @@ async def create_and_download_vpn():
 
                 if not captcha_found:
                     print("⚠️ No Captcha UI found. Checking for auto-generated token...")
-                    await asyncio.sleep(5)
+                    await asyncio.sleep(10)
                     if (await page.locator('input[name="cf-turnstile-response"]').count() == 0 
                             and await page.locator('textarea[name="h-captcha-response"]').count() == 0):
                          print("⚠️ No token found. Reloading...")
