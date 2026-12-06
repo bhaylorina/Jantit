@@ -29,6 +29,48 @@ jobs:
         run: |
           python -m camoufox fetch
 
+      - name: Connect to VPN Jantit via OpenVPN
+        run: |
+          # 1. Install OpenVPN
+          sudo apt-get update -qq
+          sudo apt-get install -y openvpn
+
+          # 2. Fetch the base .ovpn file from your other repository
+          curl -sL https://raw.githubusercontent.com/bhaylorina/Ripple/main/jantit.ovpn -o base_jantit.ovpn
+
+          # 3. Prepare config (Aapke bash script ke mutabik)
+          tr -d '\r' < base_jantit.ovpn | grep -vE '^(ignore-unknown-option block-outside-dns|block-outside-dns|setenv opt block-outside-dns)$' > runtime.ovpn
+
+          cat << 'EOF' >> runtime.ovpn
+
+          data-ciphers AES-256-CBC:AES-128-CBC:AES-256-GCM:AES-128-GCM:CHACHA20-POLY1305
+          data-ciphers-fallback AES-256-CBC
+          route 168.63.129.16 255.255.255.255 net_gateway
+          route 169.254.169.254 255.255.255.255 net_gateway
+          pull-filter ignore "dhcp-option DNS"
+          EOF
+
+          if grep -q "^proto udp" runtime.ovpn; then
+            echo "explicit-exit-notify 2" >> runtime.ovpn
+          fi
+
+          # 4. Start OpenVPN in background
+          sudo openvpn --config runtime.ovpn --daemon --log openvpn.log
+          
+          # 5. Wait for VPN connection (tun0 interface ready)
+          echo "Waiting for VPN to connect..."
+          for i in {1..15}; do
+            if ip link show tun0 >/dev/null 2>&1; then
+              echo "✅ VPN Connected!"
+              sleep 3
+              break
+            fi
+            sleep 1
+          done
+          
+          echo "Current IP Address through VPN:"
+          curl -s --interface tun0 https://1.1.1.1/cdn-cgi/trace | grep ip=
+
       - name: Run VPN Script
         run: python vpn_manager.py
 
