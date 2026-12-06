@@ -129,16 +129,20 @@ async def create_and_download_vpn():
                     continue
 
                 # --- Download Config ---
-                print("Finding download link...")
-                download_link_selector = 'a[href*="udp-2500"]'
-                await page.wait_for_selector(download_link_selector)
-                download_url = await page.get_attribute(download_link_selector, 'href')
-                
-                if download_url.startswith('/'):
-                    download_url = "https://www.vpnjantit.com" + download_url
+print("Finding download link...")
+download_link_selector = 'a[href*="udp-2500"]'
+await page.wait_for_selector(download_link_selector)
+download_url = await page.get_attribute(download_link_selector, 'href')
 
-                print(f"Downloading config from: {download_url}")
-                response = await page.context.request.get(download_url)
+# 🔥 Yahan Fix hai: Check karega ki URL me http hai ya nahi
+if not download_url.startswith("http"):
+    if download_url.startswith("/"):
+        download_url = "https://www.vpnjantit.com" + download_url
+    else:
+        download_url = "https://www.vpnjantit.com/" + download_url
+
+print(f"Downloading config from: {download_url}")
+response = await page.context.request.get(download_url)
                 filename = f"{user}_udp-2500.ovpn"
                 
                 with open(filename, "wb") as f:
