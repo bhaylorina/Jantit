@@ -40,7 +40,7 @@ async def create_and_download_vpn():
     async with AsyncCamoufox(
         headless=True, 
         os="windows", 
-        proxy=proxy_config, 
+        #proxy=proxy_config, 
         geoip=True,           # Proxy ke location ke hisaab se timezone set karega
         canvas_noise=False    # Isse LeakWarning fix hogi aur detect nahi hoga
     ) as browser:
