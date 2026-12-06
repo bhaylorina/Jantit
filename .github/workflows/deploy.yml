@@ -2,14 +2,14 @@ name: Auto Create VPN Account
 
 on:
   schedule:
-    - cron: '0 0 */6 * *'  # Runs every 6 days at midnight
-  workflow_dispatch:       # Allows manual trigger
+    - cron: '0 0 */6 * *'  # Har 6 din me chalega
+  workflow_dispatch:       # Manual trigger
 
 jobs:
   build:
     runs-on: ubuntu-latest
     permissions:
-      contents: write      # Required for pushing to repo
+      contents: write      # Git push ke liye zaroori
       
     steps:
       - name: Checkout Repository
@@ -20,10 +20,23 @@ jobs:
         with:
           python-version: '3.10'
 
-      - name: Install Dependencies
-        run: pip install curl_cffi requests
+      - name: Install Python Dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install playwright
+
+      - name: Install Playwright Browsers
+        run: |
+          # Ye command browser aur uski saari system dependencies install karegi
+          playwright install --with-deps chromium
 
       - name: Run VPN Script
-        env:
-          ZENROWS_API_KEY: ${{ secrets.ZENROWS_API_KEY }}
         run: python vpn_manager.py
+
+      # Agar script fail ho jaye toh debugging ke liye screenshot dekhne ko milega
+      - name: Upload Debug Screenshot on Failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: error-screenshot
+          path: error_screenshot.png
