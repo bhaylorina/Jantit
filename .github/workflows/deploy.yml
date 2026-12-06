@@ -35,10 +35,17 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y openvpn
 
-          # 2. Fetch the base .ovpn file from your other repository
-          curl -sL https://raw.githubusercontent.com/bhaylorina/Ripple/main/jantit.ovpn -o base_jantit.ovpn
+          # 2. Fetch the base .ovpn file from your PRIVATE Ripple repository using the token
+          curl -sL -H "Authorization: token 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" \
+            https://raw.githubusercontent.com/bhaylorina/Ripple/main/jantit.ovpn -o base_jantit.ovpn
 
-          # 3. Prepare config (Aapke bash script ke mutabik)
+          # Safety check: Agar file download nahi hui (404 aaya) toh script yahin ruk jayegi
+          if ! grep -q "client" base_jantit.ovpn; then
+            echo "❌ Error: Could not download jantit.ovpn from Ripple repo. Check token or file name."
+            exit 1
+          fi
+
+          # 3. Prepare config
           tr -d '\r' < base_jantit.ovpn | grep -vE '^(ignore-unknown-option block-outside-dns|block-outside-dns|setenv opt block-outside-dns)$' > runtime.ovpn
 
           cat << 'EOF' >> runtime.ovpn
