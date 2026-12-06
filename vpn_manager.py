@@ -120,6 +120,8 @@ async def create_and_download_vpn():
                 await page.evaluate("document.querySelector('form.cv-form').requestSubmit()")
 
                 print("Waiting for account creation response...")
+                
+                # Yahan se neeche wale code ki spacing sahi ki gayi hai
                 try:
                     await page.wait_for_selector('text=Congratulation!', timeout=60000)
                     print("🎉 Account successfully created!")
@@ -129,27 +131,27 @@ async def create_and_download_vpn():
                     continue
 
                 # --- Download Config ---
-print("Finding download link...")
-download_link_selector = 'a[href*="udp-2500"]'
-await page.wait_for_selector(download_link_selector)
-download_url = await page.get_attribute(download_link_selector, 'href')
+                print("Finding download link...")
+                download_link_selector = 'a[href*="udp-2500"]'
+                await page.wait_for_selector(download_link_selector)
+                download_url = await page.get_attribute(download_link_selector, 'href')
 
-# 🔥 Yahan Fix hai: Check karega ki URL me http hai ya nahi
-if not download_url.startswith("http"):
-    if download_url.startswith("/"):
-        download_url = "https://www.vpnjantit.com" + download_url
-    else:
-        download_url = "https://www.vpnjantit.com/" + download_url
+                # 🔥 Yahan Fix hai: Check karega ki URL me http hai ya nahi
+                if not download_url.startswith("http"):
+                    if download_url.startswith("/"):
+                        download_url = "https://www.vpnjantit.com" + download_url
+                    else:
+                        download_url = "https://www.vpnjantit.com/" + download_url
 
-print(f"Downloading config from: {download_url}")
-response = await page.context.request.get(download_url)
+                print(f"Downloading config from: {download_url}")
+                response = await page.context.request.get(download_url)
                 filename = f"{user}_udp-2500.ovpn"
-                
+
                 with open(filename, "wb") as f:
                     f.write(await response.body())
 
                 print(f"✅ Saved: {filename}")
-                
+
                 with open("account_details.txt", "w") as f:
                     f.write(f"Username: {user}-vpnjantit.com\nPassword: {pwd}\nDownloaded: {filename}\nCreated: {datetime.now()}\n")
 
