@@ -159,7 +159,6 @@ async def create_and_download_vpn():
 def push_to_github():
     print("🚀 Pushing to Ripple Repository...")
     try:
-        # 🔥 Secret se token utha rahe hain
         token = os.environ.get("GH_TOKEN")
         if not token:
             print("⚠️ GH_TOKEN secret nahi mila! GitHub settings check karein.")
@@ -177,6 +176,11 @@ def push_to_github():
         subprocess.run(["git", "-C", "temp_ripple", "config", "user.email", "action@github.com"], check=True)
         subprocess.run(["git", "-C", "temp_ripple", "add", "jantit.ovpn"], check=True)
         subprocess.run(["git", "-C", "temp_ripple", "commit", "-m", "Auto-update jantit.ovpn [skip ci]"], check=True, stderr=subprocess.DEVNULL)
+        
+        # 🔥 YAHAN FIX HAI: Push se pehle latest changes pull karo
+        print("🔄 Pulling latest changes from remote...")
+        subprocess.run(["git", "-C", "temp_ripple", "pull", "--rebase", "origin", "main"], check=True)
+        
         subprocess.run(["git", "-C", "temp_ripple", "push"], check=True)
         
         print("✅ Successfully pushed jantit.ovpn to Ripple Repository.")
